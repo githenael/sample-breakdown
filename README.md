@@ -51,7 +51,12 @@ python -m sample_breakdown render projects/my-song/config.json projects/my-song/
 python -m sample_breakdown render projects/my-song/config.json projects/my-song/breakdown-vertical.mp4 --format 9:16
 ```
 
-**For a quick cut,** add `--short`. It plays the `isolated` phrase from the original in close-up, zooms out to every chop while the phrase plays again pitched, pauses, flashes the chops through your song, then cuts to the song on its own. By default it shows the first 8 bars of chops, then 8 more bars and an extra second. It works with both formats.
+**For a quick cut,** add `--short`. It works with both formats and runs like this:
+
+1. A second of black, then the original fades in on a close-up of a few chops.
+2. The view zooms out to every chop while the sample keeps playing and glides up to pitch.
+3. Another second of black, then the chops light up through your song.
+4. The song title appears when the chops end and the song carries on by itself.
 
 ```bash
 python -m sample_breakdown render projects/my-song/config.json projects/my-song/breakdown-short.mp4 --format 9:16 --short
@@ -69,7 +74,7 @@ python -m sample_breakdown render projects/my-song/config.json projects/my-song/
 | `song.sections` | Bars of your song to show, in order |
 | `song.outro_bars` | How long the song plays on after the breakdown |
 | `song.title_at_bar` | When the title appears, in bars after the breakdown ends |
-| `short` | Optional bars for `--short`, such as `{"start_bar": 1, "bars": 8, "outro_bars": 8, "extra_seconds": 1, "intro": [31.0, 35.0], "pause": 1}`. Set `intro` to `null` to open on the flip |
+| `short` | Optional settings for `--short`: `start_bar` and `bars` for the chops, `outro_bars` and `extra_seconds` for the song after them, `intro` for the `[start, end]` of the original to play (`null` skips it), `zoom_at` and `zoom_seconds` for the pitch glide, and `pause` for the length of each black screen |
 | `isolated`, `isolated_pitch` | The phrase used to demo the isolated and pitched vocal, and its shift in semitones |
 | `pattern` | Chop hits in each bar, in 16ths |
 | `chops` | Where each chop starts in the original, in seconds |
