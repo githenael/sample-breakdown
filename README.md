@@ -51,7 +51,7 @@ python -m sample_breakdown render projects/my-song/config.json projects/my-song/
 python -m sample_breakdown render projects/my-song/config.json projects/my-song/breakdown-vertical.mp4 --format 9:16
 ```
 
-**For a quick cut,** add `--short`. It opens on the flip, credits the original on screen, then cuts to your song after the chops. By default it shows the first 8 bars of chops and 8 more bars of the song. It works with both formats.
+**For a quick cut,** add `--short`. It plays the `isolated` phrase from the original in close-up, zooms out to show every chop as they flash through your song, then cuts to the song on its own. By default it shows the first 8 bars of chops, then 8 more bars and an extra second. It works with both formats.
 
 ```bash
 python -m sample_breakdown render projects/my-song/config.json projects/my-song/breakdown-short.mp4 --format 9:16 --short
@@ -69,7 +69,7 @@ python -m sample_breakdown render projects/my-song/config.json projects/my-song/
 | `song.sections` | Bars of your song to show, in order |
 | `song.outro_bars` | How long the song plays on after the breakdown |
 | `song.title_at_bar` | When the title appears, in bars after the breakdown ends |
-| `short` | Optional bars for `--short`, such as `{"start_bar": 1, "bars": 8, "outro_bars": 8}` |
+| `short` | Optional bars for `--short`, such as `{"start_bar": 1, "bars": 8, "outro_bars": 8, "extra_seconds": 1, "intro": [31.0, 35.0]}`. Set `intro` to `null` to open on the flip |
 | `isolated`, `isolated_pitch` | The phrase used to demo the isolated and pitched vocal, and its shift in semitones |
 | `pattern` | Chop hits in each bar, in 16ths |
 | `chops` | Where each chop starts in the original, in seconds |
