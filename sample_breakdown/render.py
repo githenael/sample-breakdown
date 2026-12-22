@@ -28,7 +28,7 @@ LAYOUTS = {
 WHITE, MUTED = (255, 255, 255), (150, 150, 152)
 GREY, PLAYED = np.array([52, 52, 54]), np.array([112, 112, 114])
 FONTS = Path(__file__).parent / "fonts"
-# Changes for --short: a close-up of a few chops, then a zoom out as the song comes in.
+# Changes for --short: a close-up of a few chops, a zoom out while they play pitched, a pause, then the flip.
 # "intro" is the centre and amplitude of the close-up. No numbers are drawn in this mode.
 SHORT = {
     "16:9": dict(credit=186, flip_label=530, intro=(505, 150), orig_flip=([370], 104), flip=([656], 92)),
@@ -192,14 +192,14 @@ class Breakdown:
         sections, outro_bars, title_at = s["sections"], s.get("outro_bars", 6), s.get("title_at_bar", 2)
         if short:                     # one run of bars, then straight on into the song
             opts = {"start_bar": sections[0]["start_bar"], "bars": min(sections[0]["bars"], 8), "outro_bars": 8,
-                    "extra_seconds": 1, "intro": self.iso, **cfg.get("short", {})}
+                    "extra_seconds": 1, "intro": self.iso, "pause": 1, **cfg.get("short", {})}
             shown = [b for q in sections for b in range(q["start_bar"], q["start_bar"] + q["bars"])]
             wanted = range(opts["start_bar"], opts["start_bar"] + opts["bars"])
             if not set(wanted) <= set(shown):
                 raise SystemExit('the bars in "short" must be part of song.sections')
             self.bars = [self.bars[shown.index(b)] for b in wanted]
             sections, outro_bars, title_at = [opts], opts["outro_bars"] + opts["extra_seconds"] / self.bar, 0
-            self.intro = opts["intro"]
+            self.intro, self.pause = opts["intro"], opts["pause"]
             self.sections = [(time_of(wanted[0]), time_of(wanted[-1] + 1))]
 
         ends = list(self.pattern[1:]) + [16]
@@ -227,7 +227,11 @@ class Breakdown:
         if short:
             self.t_iso -= self.t_flip + 1
             self.t_pitch -= self.t_flip + 1
-            self.t_flip = self.intro[1] - self.intro[0] + .1 if self.intro else 0.0
+            self.t_flip = 0.0
+            if self.intro:
+                length = self.intro[1] - self.intro[0]
+                self.t_zoom = length + .1
+                self.t_flip = self.t_zoom + length / self.rate + self.pause
         self.t_outro = self.t_flip + self.flip.length
         self.outro_len = outro_bars * self.bar
         self.t_title = self.t_outro + title_at * self.bar
@@ -431,24 +435,30 @@ class Breakdown:
         return out
 
     def _short(self, im, t):
-        lay, tf, n = self.lay, t - self.t_flip, len(self.starts)
-        move = ease((tf + .4) / .55) if self.intro else 1.0
-        zoom_row = self.orig.find(self.starts[0])[0]
+        lay, tf = self.lay, t - self.t_flip
+        move = reveal = voc = 1.0                     # zoom out, arrival of the song, original -> vocal
+        zoom_row = src = active = None
+        age, now, bar, hit = 0, 0, -1, 0
         if self.intro:                                # close-up window, in pixels of the full row
+            tz = t - self.t_zoom
+            move, voc, reveal = ease(tz / 1.2), ease(tz / .3), ease((tf + .35) / .4)
             zoom_row, xa = self.orig.find(self.intro[0] - .3)
             xb = self.orig.find(self.intro[1] + .3)[1]
             pa, pb = xa + (self.x0 - xa) * move, xb + (self.x0 + self.pw - xb) * move
+            length = self.intro[1] - self.intro[0]
+            if tz < 0:
+                src = self.intro[0] + min(t, length)
+            elif tz * self.rate < length:
+                src = self.intro[0] + tz * self.rate
+        if tf >= 0:
+            now = min(tf, self.flip.length - 1e-4)
+            bar = int(now / self.bar)
+            pos = (now - bar * self.bar) / self.s16
+            hit = max((p for p in self.pattern if p <= pos), default=self.pattern[0])
+            if self.bars[bar]:
+                active, age = self.bars[bar][0] - 1, max(pos - hit, 0) * self.s16
+                src = self.starts[active] + age * self.rate
         ys, amp = lay["orig_flip"]
-        now = min(max(tf, 0), self.flip.length - 1e-4)
-        bar, active, src, age = int(now / self.bar), None, None, 0
-        pos = (now - bar * self.bar) / self.s16
-        hit = max((p for p in self.pattern if p <= pos), default=self.pattern[0])
-        if tf >= 0 and self.bars[bar]:
-            active, age = self.bars[bar][0] - 1, max(pos - hit, 0) * self.s16
-            src = self.starts[active] + age * self.rate
-        elif tf < 0:
-            src = self.intro[0] + min(t, self.intro[1] - self.intro[0])
-        flash = np.exp(-age / .09)
         for r, y in enumerate(ys):
             clock, env, height, a = self.orig.time[r], self.e_voc[r], amp, ease(move * 2 - 1)
             if r == zoom_row:
@@ -456,35 +466,37 @@ class Breakdown:
                     lay["intro"][1] + (amp - lay["intro"][1]) * move, 1
                 if move < 1:
                     x = np.linspace(pa, pb, self.pw + 1)
-                    clock, env = self.orig.times(r, (x[1:] + x[:-1]) / 2), self._zoomed(r, x, move)
+                    clock, env = self.orig.times(r, (x[1:] + x[:-1]) / 2), self._zoomed(r, x, voc)
             colour = np.tile(GREY, (self.pw, 1)).astype(float)
-            if tf < 0:
-                colour[clock < src] = PLAYED
+            playing = tf < 0 and src is not None
+            if playing:
+                colour[(clock >= self.intro[0]) & (clock < src)] = PLAYED
             for s in self.starts:                     # every chop stays visible the whole time
-                chop = (clock >= s) & (clock < s + self.longest)
-                colour[chop] = self.dim
-            for s in self.starts:
-                if tf < 0:
-                    colour[(clock >= s) & (clock < min(s + self.longest, src))] = self.acc
+                colour[(clock >= s) & (clock < s + self.longest)] = self.dim
+            if playing:
+                for s in self.starts:
+                    colour[(clock >= max(s, self.intro[0])) & (clock < min(s + self.longest, src))] = self.acc
             if active is not None:
                 s = self.starts[active]
                 chop = (clock >= s) & (clock < s + self.longest)
-                colour[chop] = self.acc + (np.array(WHITE) - self.acc) * .75 * flash
-                env = np.where(chop, env * (1 + .4 * flash), env)
+                colour[chop & (clock < src)] = self.acc
+                env = np.where(chop, env * (1 + .35 * np.exp(-age / .12)), env)
             self._wave(im, env, y, height, colour, a)
             if src is not None and self.orig.find(src)[0] == r:
                 x = self.orig.find(src)[1]
-                if self.intro and r == zoom_row:
+                if r == zoom_row:
                     x = self.x0 + (x - pa) / (pb - pa) * self.pw
                 self._head(im, x, y, height / 2, a)
         self._breaks(im, self.orig, ys, ease((move - .8) / .2))
-        if move > 0:
-            self._draw_flip(im, tf, move, move, *((now, bar, hit) if tf >= 0 else (0, -1, 0)))
-        put(im, self.stage["orig"], self.w / 2, lay["credit"], 1 - ease(move * 2.5))
-        put(im, self.credit, self.w / 2, lay["credit"], ease(move * 2 - 1))
-        put(im, self.stage["flip"], self.w / 2, lay["flip_label"], ease(move * 2 - 1))
-        put(im, self.title_orig, self.w / 2, lay["title"] + 67, 1 - ease(move * 2.5))
-        put(im, self.title_song, self.w / 2, lay["title"] + 67, ease(move * 2 - 1))
+        if reveal > 0:
+            self._draw_flip(im, tf, reveal, reveal, now, bar, hit)
+        first, second = 1 - ease(reveal * 2), ease(reveal * 2 - 1)
+        put(im, self.stage["orig"], self.w / 2, lay["credit"], (1 - ease(voc * 2)) * first)
+        put(im, self.stage["pitch"], self.w / 2, lay["credit"], ease(voc * 2 - 1) * first)
+        put(im, self.title_orig, self.w / 2, lay["title"] + 67, first)
+        for sprite, y in ((self.credit, lay["credit"]), (self.stage["flip"], lay["flip_label"]),
+                          (self.title_song, lay["title"] + 67)):
+            put(im, sprite, self.w / 2, y, second)
         return im
 
     def _draw_flip(self, im, tf, a, alpha, now, bar, hit):
@@ -542,7 +554,9 @@ class Breakdown:
             head = int(self.t_flip * SR)
             out[:head] = soft_limit(out[:head])
         elif self.intro:
-            add(soft_limit(cut(self.a_orig, *self.intro, .03, .15) * go), 0)
+            add(soft_limit(cut(self.a_orig, *self.intro, .03, .1) * go), 0)
+            phrase = cut(self.a_voc, *self.intro, .01, .12)
+            add(soft_limit(pitch(phrase, self.iso_pitch, self.rate) * gv), self.t_zoom)
         t, last, x = self.t_flip, len(self.sections) - 1, .006
         for i, (a, b) in enumerate(self.sections):       # short crossfades where sections join
             pre, post = (x if i else 0), (self.outro_len if i == last else x)
@@ -553,7 +567,7 @@ class Breakdown:
 
     def preview(self, path):
         if self.short:
-            times = [self.t_flip * .6, self.t_flip + self.flip.length * .55, self.t_outro + .05, self.t_outro + self.outro_len * .6]
+            times = [self.t_zoom * .6 if self.intro else 0, self.t_flip + self.flip.length * .55, self.t_outro + .05, self.t_outro + self.outro_len * .6]
         else:
             times = [LEAD + self.orig.length / 2, self.t_pitch + self.iso_len / self.rate * .6,
                      self.t_flip + self.flip.length * .6, self.t_title + 1.5]
