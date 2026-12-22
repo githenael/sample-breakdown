@@ -31,6 +31,7 @@ def main():
     for name, text in (("preview", "draw four frames to check the layout"), ("render", "make the video")):
         q = sub.add_parser(name, help=text)
         q.add_argument("config")
+        q.add_argument("--format", choices=["16:9", "9:16"], help="overrides the config (default 16:9)")
         q.add_argument("output")
     a = p.parse_args()
 
@@ -46,7 +47,7 @@ def main():
             Path(a.output).write_text(json.dumps(r, indent=2))
     else:
         from .render import Breakdown
-        b = Breakdown(json.loads(Path(a.config).read_text()), Path(a.config).parent)
+        b = Breakdown(json.loads(Path(a.config).read_text()), Path(a.config).parent, a.format)
         (b.preview if a.cmd == "preview" else b.render)(a.output)
 
 

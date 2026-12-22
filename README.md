@@ -38,11 +38,17 @@ python -m sample_breakdown analyze \
 
 **3. Fill in a config.** Copy `examples/config.json` into your project folder, then paste in `rate`, `chops`, `pattern` and `bars` from step 2. Check them against your DAW project.
 
-**4. Preview, then render.** The result is a 1920x1080, 30 fps MP4.
+**4. Preview, then render.** The result is a 30 fps MP4, 1920x1080 by default.
 
 ```bash
 python -m sample_breakdown preview projects/my-song/config.json preview.jpg
 python -m sample_breakdown render projects/my-song/config.json projects/my-song/breakdown.mp4
+```
+
+**For TikTok, Reels or Shorts,** add `--format 9:16`. It uses the same config and makes a 1080x1920 video that stacks the waveforms in rows and stays clear of the app's buttons and captions. It fits up to 24 bars of your song.
+
+```bash
+python -m sample_breakdown render projects/my-song/config.json projects/my-song/breakdown-vertical.mp4 --format 9:16
 ```
 
 ## Config
@@ -50,6 +56,7 @@ python -m sample_breakdown render projects/my-song/config.json projects/my-song/
 | Key | What it does |
 | --- | --- |
 | `audio` | The three audio files, relative to the config |
+| `format` | `16:9` (default) or `9:16`. The `--format` option overrides it |
 | `bpm`, `first_downbeat` | Tempo of your song, and the time of bar 1 in seconds |
 | `rate` | How much faster than the original the chops play |
 | `original.windows` | Parts of the original to show, as `[start, end]` in seconds. Every chop must fall inside one |
@@ -71,7 +78,7 @@ python -m sample_breakdown render projects/my-song/config.json projects/my-song/
 
 ## Credits
 
-- Vocal isolation: the UVR MDX-Net Voc_FT model, from [TRvlvr/model_repo](https://github.com/TRvlvr/model_repo)
+- Vocal isolation: the MDX-Net Voc_FT model by [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui) (Anjok07, aufr33 and contributors), downloaded from [TRvlvr/model_repo](https://github.com/TRvlvr/model_repo)
 - Font: [Hanken Grotesk](https://github.com/marcologous/hanken-grotesk), under the SIL Open Font License (`sample_breakdown/fonts/OFL.txt`)
 
 This tool doesn't clear samples. You need the rights to any music you publish with it.
