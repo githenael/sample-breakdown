@@ -1,0 +1,15 @@
+# audio, video and models never belong in this repo
+*.wav
+*.mp3
+*.m4a
+*.flac
+*.aif
+*.aiff
+*.mp4
+*.mov
+*.onnx
+# your own project configs (may reveal unreleased music)
+/projects/
+__pycache__/
+.venv/
+*.jpg

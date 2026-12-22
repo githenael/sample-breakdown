@@ -1,0 +1,31 @@
+{
+  "audio": {
+    "original": "original.wav",
+    "original_vocals": "original_vocals.wav",
+    "song": "song.wav"
+  },
+  "bpm": 120,
+  "first_downbeat": 0,
+  "rate": 1.25,
+  "original": {
+    "title": "Original Title",
+    "artist": "Original Artist",
+    "line3": "(1980)",
+    "windows": [[30.0, 48.0], [62.0, 66.0]]
+  },
+  "song": {
+    "title": "Your Song",
+    "artist": "Your Name",
+    "line3": "Produced by Your Name",
+    "sections": [{"start_bar": 1, "bars": 4}, {"start_bar": 17, "bars": 4}],
+    "outro_bars": 6,
+    "title_at_bar": 2
+  },
+  "isolated": [31.0, 35.0],
+  "isolated_pitch": 5,
+  "pattern": [0, 4, 10],
+  "chops": [31.0, 36.5, 41.2, 62.8],
+  "bars": [[1, 5], [2, 5], [3, 5], [4, 5], [1, 5], [1, 0], [3, 5], null],
+  "brand": {"header": "SAMPLE BREAKDOWN", "name": "YOUR NAME", "accent": "#FF6A3D"},
+  "gain": {"original": 1.0, "vocals": 1.2}
+}
