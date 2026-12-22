@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 import soundfile as sf
 from PIL import Image, ImageDraw, ImageFont
+from .auto import match_gain, pick_intro
 from .audio import SR, cut, load, pitch, soft_limit
 
 FPS = 30
@@ -157,6 +158,8 @@ def split_rows(windows, count, keep):
             if before + t - a > 0 and (best is None or cost < best[0]):
                 best = (cost, i, float(t))
         before += b - a
+    if best is None:                  # one long unbroken chop: give up on keeping it whole
+        return split_rows(windows, count, [])
     _, i, t = best
     a, b = windows[i]
     first = windows[:i] + ([(a, t)] if t > a else [])
@@ -190,15 +193,22 @@ class Breakdown:
             if item and not 1 <= item[0] <= len(self.starts):
                 raise SystemExit(f"bar entry {item} points at a chop that is not in \"chops\"")
 
+        self.a_orig, self.a_song = load(base / a["original"]), load(base / a["song"])
+        self.a_voc = load(base / a["original_vocals"])
         sections, outro_bars, title_at = s["sections"], s.get("outro_bars", 6), s.get("title_at_bar", 2)
         if short:                     # one run of bars, then straight on into the song
             opts = {"start_bar": sections[0]["start_bar"], "bars": min(sections[0]["bars"], 8), "outro_bars": 8,
-                    "extra_seconds": 1, "intro": self.iso, "zoom_at": sum(self.iso) / 2, "zoom_seconds": 1.6, "pause": 1, **cfg.get("short", {})}
+                    "extra_seconds": 1, "zoom_seconds": 1.6, "pause": 1, **cfg.get("short", {})}
             shown = [b for q in sections for b in range(q["start_bar"], q["start_bar"] + q["bars"])]
             wanted = range(opts["start_bar"], opts["start_bar"] + opts["bars"])
             if not set(wanted) <= set(shown):
                 raise SystemExit('the bars in "short" must be part of song.sections')
             self.bars = [self.bars[shown.index(b)] for b in wanted]
+            if "intro" not in opts:
+                first = next((self.starts[b[0] - 1] for b in self.bars if b), self.starts[0])
+                opts = {**pick_intro(self.a_voc, o["windows"], first, self.iso_pitch), **opts}
+            elif opts["intro"]:
+                opts.setdefault("zoom_at", opts["intro"][0] + min(3, (opts["intro"][1] - opts["intro"][0]) * .35))
             sections, outro_bars, title_at = [opts], opts["outro_bars"] + opts["extra_seconds"] / self.bar, 0
             self.intro, self.short_opts = opts["intro"], opts
             self.sections = [(time_of(wanted[0]), time_of(wanted[-1] + 1))]
@@ -233,12 +243,13 @@ class Breakdown:
                 self._glide()
                 self.t_flip = self.t_in + len(self.glide) / SR + self.short_opts["pause"]
         self.t_outro = self.t_flip + self.flip.length
-        self.outro_len = outro_bars * self.bar
+        left = len(self.a_song) / SR - self.sections[-1][1]
+        if left < 1:
+            raise SystemExit("the bars shown run past the end of the song")
+        self.outro_len = min(outro_bars * self.bar, left)
         self.t_title = self.t_outro + title_at * self.bar
         self.end = self.t_outro + self.outro_len
 
-        self.a_orig, self.a_song = load(base / a["original"]), load(base / a["song"])
-        self.a_voc = load(base / a["original_vocals"])
         tail = self.sections[-1][1]
         self.e_orig, self.e_voc = self.orig.envelope(self.a_orig), self.orig.envelope(self.a_voc)
         self.e_flip = self.flip.envelope(self.a_song, 100)
@@ -280,7 +291,8 @@ class Breakdown:
         self.title_orig, self.title_song = self._title(self.cfg["original"]), self._title(self.cfg["song"])
         stage = lambda t: text([(t, font(800, 30), acc)], 2)
         self.stage = {"orig": stage("ORIGINAL"), "iso": stage("VOCAL ISOLATED"), "flip": stage("THE FLIP"),
-                      "pitch": stage(f"PITCHED {'DOWN' if self.iso_pitch < 0 else 'UP'}  {self.iso_pitch:+d} SEMITONES")}
+                      "pitch": stage(f"PITCHED {'DOWN' if self.iso_pitch < 0 else 'UP'}  {self.iso_pitch:+d} SEMITONE"
+                               + ("" if abs(self.iso_pitch) == 1 else "S") if self.iso_pitch else "CHOPPED")}
         sized = lambda size: round(size * self.lay["small_text"])
         looks = ((24, (105, 105, 108)), (34, WHITE), (24, acc))        # upcoming, active, played
         self.num = [[text([(str(i + 1), font(800, sized(z)), c)]) for z, c in looks] for i in range(len(self.starts))]
@@ -293,9 +305,13 @@ class Breakdown:
 
         if self.short:
             o = self.cfg["original"]
-            self.credit = text([("SAMPLE   ", font(800, 26), acc), (o["title"], font(800, 28), WHITE),
-                                (" by ", font(400, 28), WHITE), (o["artist"], font(600, 28), WHITE),
-                                (f"  {o.get('line3', '')}", font(400, 26), MUTED)])
+            for size in range(28, 15, -1):    # shrink long credits to fit
+                parts = [("SAMPLE   ", font(800, size - 2), acc), (o["title"], font(800, size), WHITE),
+                         (" by ", font(400, size), WHITE), (o["artist"], font(600, size), WHITE),
+                         (f"  {o.get('line3', '')}", font(400, size - 2), MUTED)]
+                self.credit = text(parts)
+                if self.credit.shape[1] <= min(self.w - 120, 1100):
+                    break
 
     def _title(self, info):
         size = 48
@@ -561,8 +577,10 @@ class Breakdown:
             self._head(im, x, ys[r], amp * .6, alpha)
 
     def mix(self):
-        gain = self.cfg.get("gain", {})
-        go, gv = gain.get("original", 1.0), gain.get("vocals", 1.0)
+        gain, (a, b) = self.cfg.get("gain", {}), self.sections[0]
+        flip, (p, q) = cut(self.a_song, a, b), self.cfg["original"]["windows"][0]
+        go = gain.get("original") or match_gain(flip, cut(self.a_orig, p, q))
+        gv = gain.get("vocals") or match_gain(flip, cut(self.a_voc, p, q))
         out = np.zeros((int(self.end * SR) + 1, 2), np.float32)
 
         def add(y, t):

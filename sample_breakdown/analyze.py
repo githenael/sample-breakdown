@@ -48,29 +48,40 @@ def match_bar(flip, f_energy, orig, o_energy, start, s16, pattern, shifts, rates
     return best
 
 
-def run(orig_path, flip_path, bpm, bars, pattern, downbeat=0.0, threshold=.6,
+PATTERNS = [[0], [0, 8], [0, 4, 8, 12], [0, 4, 10], [0, 6, 12], [0, 6, 10], [0, 3, 6, 12], [0, 12], [0, 4]]
+
+
+def run(orig_path, flip_path, bpm, bars, pattern=None, downbeat=0.0, threshold=.6,
         shifts=range(-12, 13), rate=None, tolerance=.12):
     s16 = 60 / bpm / 4
     orig, oe = features(load(orig_path, SR, 1)[:, 0])
     flip, fe = features(load(flip_path, SR, 1)[:, 0])
     at = lambda b: downbeat + (b - 1) * 16 * s16
     bars = [b for b in bars if at(b + 1) * FR <= flip.shape[1]]
-    if rate is None:                  # rough pass to find one speed for the whole flip
-        coarse = np.arange(.7, 2.05, .15)
-        first = [match_bar(flip, fe, orig, oe, at(b), s16, pattern, shifts, coarse) for b in bars[:8]]
-        good = sorted(first, reverse=True)[:4]
+    match = lambda b, pat, sh, rates: match_bar(flip, fe, orig, oe, at(b), s16, pat, sh, rates)
+    energy = {b: float(np.minimum(fe[int(at(b) * FR):int(at(b + 1) * FR)], 1).mean()) for b in bars}
+    busy = [b for b in bars if energy[b] > .1][:8] or bars[:8]      # bars that actually have a vocal
+    coarse = [rate] if rate else np.arange(.7, 2.05, .15)
+    top = lambda found: sorted(found, reverse=True)[:max(3, len(found) // 2)]
+    if pattern is None:
+        scores = {tuple(p): np.mean([f[0] for f in top([match(b, p, shifts, coarse) for b in busy])])
+                  for p in PATTERNS}
+        pattern = list(max(scores, key=scores.get))
+        print("hit pattern (16ths): " + ", ".join(str(p) for p in pattern))
+    pattern = [int(p) if p == int(p) else p for p in pattern]
+    if rate is None:                  # one speed for the whole flip
+        good = top([match(b, pattern, shifts, coarse) for b in busy])
         centre, pitch = np.median([g[2] for g in good]), {g[1] for g in good}
-        fine = np.arange(centre - .12, centre + .13, .025)
-        score = [sum(match_bar(flip, fe, orig, oe, at(b), s16, pattern, pitch, [r])[0]
-                     for b in bars[:8]) for r in fine]
+        fine = np.arange(centre - .15, centre + .16, .025)
+        score = [sum(f[0] for f in top([match(b, pattern, pitch, [q]) for b in busy])) for q in fine]
         rate = round(float(fine[int(np.argmax(score))]), 3)
     print(f"speed: {rate}x")
     chops, result = [], []
     for b in bars:
-        score, shift, _, t = match_bar(flip, fe, orig, oe, at(b), s16, pattern, shifts, [rate])
+        score, shift, _, t = match(b, pattern, shifts, [rate]) if energy[b] > .03 else (0, 0, 0, 0)
         if score < threshold:
             result.append(None)
-            print(f"bar {b:3d}  no confident match (best {score:.2f})")
+            print(f"bar {b:3d}  -")
             continue
         for i, c in enumerate(chops):
             if abs(np.mean(c) - t) < tolerance:
@@ -81,4 +92,5 @@ def run(orig_path, flip_path, bpm, bars, pattern, downbeat=0.0, threshold=.6,
             chops.append([t])
         result.append([i + 1, int(shift)])
         print(f"bar {b:3d}  chop {i + 1}  {int(shift):+d} st  original {t:7.2f}s  score {score:.2f}")
-    return {"rate": rate, "chops": [round(float(np.mean(c)), 2) for c in chops], "bars": result}
+    return {"rate": rate, "pattern": pattern, "analyzed": bars,
+            "chops": [round(float(np.mean(c)), 2) for c in chops], "bars": result}

@@ -19,26 +19,25 @@ pip install -r requirements.txt
 
 Put each video in its own folder, such as `projects/my-song/`. Git ignores `projects/` and all audio and video, so unreleased music stays off GitHub.
 
-**1. Isolate the vocals in both tracks.** Skip this if you have stems. The first run downloads a model of about 67 MB. It runs on the CPU and takes a few minutes per song.
+**1. Set up the project.** Give it the song you sampled and your finished song.
 
 ```bash
-python -m sample_breakdown separate original.wav projects/my-song/original_vocals.wav
-python -m sample_breakdown separate beat.wav projects/my-song/beat_vocals.wav
+python -m sample_breakdown init original.wav song.wav --beat beat.wav --bpm 120 \
+  -o projects/my-song \
+  --title "My Song" --artist "My Name" --line "Produced by My Name" \
+  --sample-title "Original Song" --sample-artist "Original Artist" --sample-line "(1980)"
 ```
 
-**2. Detect the chops.** Use the instrumental if you can, since new vocals on top make matching harder.
+This isolates the vocals, then works out the rhythm and speed of the chops, which part of the original each bar uses, how far it was pitched, which bars to show and where the sample pauses for breath. Everything goes into `projects/my-song/config.json`. Expect it to take around 10 minutes, most of it isolating vocals. The first run also downloads a model of about 67 MB.
 
-```bash
-python -m sample_breakdown analyze \
-  projects/my-song/original_vocals.wav projects/my-song/beat_vocals.wav \
-  --bpm 120 --bars 1-8,17-24 --pattern 0,4,10 -o projects/my-song/chops.json
-```
+- `--beat` is the instrumental. Use it if your song has vocals on top or a different arrangement from the beat. It must be the same tempo.
+- `--flip-vocals` takes your chop stem on its own, exported from your DAW from the same start point as the beat. It gives the best results and skips a slow step. `--original-vocals` does the same for the original.
+- `--downbeat` is the time of bar 1 in seconds, if the song doesn't start right on it.
+- `--pattern` sets the hits in each bar in 16th notes, such as `0,4,10`, if it guesses wrong.
 
-`--pattern` is where the chop is triggered in each bar, counted in 16th notes from 0. Use `0` for one hit per bar.
+**2. Check the config** against your DAW project. The chops and pitches come from audio analysis, so give them a quick look.
 
-**3. Fill in a config.** Copy `examples/config.json` into your project folder, then paste in `rate`, `chops`, `pattern` and `bars` from step 2. Check them against your DAW project.
-
-**4. Preview, then render.** The result is a 30 fps MP4, 1920x1080 by default.
+**3. Preview, then render.** The result is a 30 fps MP4, 1920x1080 by default.
 
 ```bash
 python -m sample_breakdown preview projects/my-song/config.json preview.jpg
@@ -57,6 +56,8 @@ python -m sample_breakdown render projects/my-song/config.json projects/my-song/
 2. The view zooms out to every chop while the sample keeps playing and glides up to pitch.
 3. Another second of black, then the chops light up through your song.
 4. The song title appears when the chops end and the song carries on by itself.
+
+The close-up, zoom and ending are timed to the breaths in the vocal and the bars of your song.
 
 ```bash
 python -m sample_breakdown render projects/my-song/config.json projects/my-song/breakdown-short.mp4 --format 9:16 --short
@@ -80,13 +81,16 @@ python -m sample_breakdown render projects/my-song/config.json projects/my-song/
 | `chops` | Where each chop starts in the original, in seconds |
 | `bars` | One entry per bar shown: `[chop number, semitones]`, or `null` for no chop |
 | `brand` | Header, your name and the accent colour |
-| `gain` | Volume of the original and vocal sections |
+| `gain` | Volume of the original and vocal sections. Leave it out to match them to your song |
 
 ## Limits
 
 - Each bar uses one chop, and every bar shares the same hit pattern.
-- Detection assumes 4/4, a steady tempo and one playback speed for the whole flip.
-- It is built around vocal samples. Instrumental samples may work if you skip `separate`, but this hasn't been tested.
+- Detection assumes 4/4, a steady tempo, one playback speed for the whole flip and pitches within 12 semitones.
+- Chops that drift off the bar grid, or bars where the original's vocal is very quiet, may be missed. You can fix those by hand in `bars`.
+- It is built around vocal samples. Instrumental samples haven't been tested.
+
+You can also run the steps one at a time with `separate` and `analyze`. Add `-h` to any command to see its options.
 
 ## Credits
 
