@@ -28,6 +28,12 @@ LAYOUTS = {
 WHITE, MUTED = (255, 255, 255), (150, 150, 152)
 GREY, PLAYED = np.array([52, 52, 54]), np.array([112, 112, 114])
 FONTS = Path(__file__).parent / "fonts"
+# Changes for --short: the video opens on the flip, so the original's credit sits above its waveform.
+SHORT = {
+    "16:9": dict(credit=186, flip_label=524),
+    "9:16": dict(credit=318, flip_label=912, orig_flip=([488, 700], 72), chop_label=-108,
+                 flip=([1030], 76), num=112, dots=144, pit=172, outro=(700, 130)),
+}
 
 
 def ease(x):
@@ -145,13 +151,14 @@ def split_rows(windows, count, keep):
 
 
 class Breakdown:
-    def __init__(self, cfg, base=".", fmt=None):
+    def __init__(self, cfg, base=".", fmt=None, short=False):
         base = Path(base)
         self.cfg = cfg
         fmt = fmt or cfg.get("format", "16:9")
         if fmt not in LAYOUTS:
             raise SystemExit(f"unknown format {fmt}, use one of: {', '.join(LAYOUTS)}")
-        self.lay = lay = LAYOUTS[fmt]
+        self.lay = lay = {**LAYOUTS[fmt], **(SHORT[fmt] if short else {})}
+        self.short = short
         self.w, self.h = lay["size"]
         self.x0, self.pw = lay["left"], lay["width"]
         o, s, a = cfg["original"], cfg["song"], cfg["audio"]
@@ -170,6 +177,18 @@ class Breakdown:
             if item and not 1 <= item[0] <= len(self.starts):
                 raise SystemExit(f"bar entry {item} points at a chop that is not in \"chops\"")
 
+        sections, outro_bars, title_at = s["sections"], s.get("outro_bars", 6), s.get("title_at_bar", 2)
+        if short:                     # one run of bars, then straight on into the song
+            opts = {"start_bar": sections[0]["start_bar"], "bars": min(sections[0]["bars"], 8), "outro_bars": 8,
+                    **cfg.get("short", {})}
+            shown = [b for q in sections for b in range(q["start_bar"], q["start_bar"] + q["bars"])]
+            wanted = range(opts["start_bar"], opts["start_bar"] + opts["bars"])
+            if not set(wanted) <= set(shown):
+                raise SystemExit('the bars in "short" must be part of song.sections')
+            self.bars = [self.bars[shown.index(b)] for b in wanted]
+            sections, outro_bars, title_at = [opts], opts["outro_bars"], 0
+            self.sections = [(time_of(wanted[0]), time_of(wanted[-1] + 1))]
+
         ends = list(self.pattern[1:]) + [16]
         self.longest = max(b - p for p, b in zip(self.pattern, ends)) * self.s16 * self.rate
         spans = [(t, t + self.longest) for t in self.starts]
@@ -177,7 +196,7 @@ class Breakdown:
         self.orig = Track(split_rows(windows, lay["orig_rows"], spans), self.x0, self.pw)
         if lay["bars_per_row"]:
             rows = [[(time_of(b), time_of(min(b + lay["bars_per_row"], q["start_bar"] + q["bars"])))]
-                    for q in s["sections"]
+                    for q in sections
                     for b in range(q["start_bar"], q["start_bar"] + q["bars"], lay["bars_per_row"])]
         else:
             rows = [self.sections]
@@ -192,9 +211,13 @@ class Breakdown:
         self.iso_len = self.iso[1] - self.iso[0]
         self.t_pitch = self.t_iso + self.iso_len + REST
         self.t_flip = self.t_pitch + self.iso_len / self.rate + REST
+        if short:
+            self.t_iso -= self.t_flip + 1
+            self.t_pitch -= self.t_flip + 1
+            self.t_flip = 0.0
         self.t_outro = self.t_flip + self.flip.length
-        self.outro_len = s.get("outro_bars", 6) * self.bar
-        self.t_title = self.t_outro + s.get("title_at_bar", 2) * self.bar
+        self.outro_len = outro_bars * self.bar
+        self.t_title = self.t_outro + title_at * self.bar
         self.end = self.t_outro + self.outro_len
 
         self.a_orig, self.a_song = load(base / a["original"]), load(base / a["song"])
@@ -249,6 +272,12 @@ class Breakdown:
         self.times = [(r, x, text([(f"{round(a) // 60}:{round(a) % 60:02d}", font(600, sized(20)), MUTED)]))
                       for a, _, _, r, x, _ in self.flip.segments]
 
+        if self.short:
+            o = self.cfg["original"]
+            self.credit = text([("SAMPLE   ", font(800, 26), acc), (o["title"], font(800, 28), WHITE),
+                                (" by ", font(400, 28), WHITE), (o["artist"], font(600, 28), WHITE),
+                                (f"  {o.get('line3', '')}", font(400, 26), MUTED)])
+
     def _title(self, info):
         size = 48
         while size > 28 and font(800, size).getlength(info["title"]) > self.w - 160:
@@ -289,21 +318,24 @@ class Breakdown:
         im = np.zeros((self.h, self.w, 3), np.uint8)
         put(im, self.header, self.header_x, self.lay["header"][1])
         put(im, self.name, self.name_x, self.lay["header"][1])
-        return self._outro(im, t) if t > self.t_outro + .45 else self._main(im, t)
+        return self._outro(im, t) if t > self.t_outro + (0 if self.short else .45) else self._main(im, t)
 
     def _outro(self, im, t):
         a = ease((t - self.t_outro - .45) / .7) * (1 - ease((t - self.end + 1.2) / 1.0))
+        punch = 0
+        if self.short:                # cut hard on the drop instead of fading through black
+            a, punch = 1 - ease((t - self.end + .5) / .45), np.exp(-(t - self.t_outro) / .18)
         (cy, amp), done = self.lay["outro"], min((t - self.t_outro) / self.outro_len, 1) * self.pw
         colour = np.tile(GREY, (self.pw, 1)).astype(float)
         colour[np.arange(self.pw) + .5 < done] = self.acc
-        self._wave(im, self.e_outro, cy, amp, colour, a)
+        self._wave(im, self.e_outro, cy, amp * (1 + .3 * punch), colour, a)
         self._head(im, self.x0 + done, cy, amp * .53, a)
-        put(im, self.title_song, self.w / 2, self.lay["title"] + 67, ease((t - self.t_title + .05) / .3) * a)
+        put(im, self.title_song, self.w / 2, self.lay["title"] + 67, (1 if self.short else ease((t - self.t_title + .05) / .3)) * a)
         return im
 
     def _main(self, im, t):
         lay, n, clock, played = self.lay, len(self.starts), self.orig.time, self.orig.play
-        alpha = ease(t / .4) * (1 - ease((t - self.t_outro + .15) / .6))
+        alpha = 1 if self.short else ease(t / .4) * (1 - ease((t - self.t_outro + .15) / .6))
         move = ease((t - (self.t_flip - REST - .1)) / .45)       # original slides up to make room
         (y_a, amp_a), (y_b, amp_b) = lay["orig"], lay["orig_flip"]
         ys, amp = [p + (q - p) * move for p, q in zip(y_a, y_b)], amp_a + (amp_b - amp_a) * move
@@ -360,6 +392,11 @@ class Breakdown:
             self._head(im, x, ys[r], amp / 2, alpha)
         if move > 0:
             self._draw_flip(im, tf, move * alpha, alpha, *((now, bar, hit) if tf >= 0 else (0, -1, 0)))
+        if self.short:
+            put(im, self.credit, self.w / 2, lay["credit"])
+            put(im, self.stage["flip"], self.w / 2, lay["flip_label"])
+            put(im, self.title_song, self.w / 2, lay["title"] + 67)
+            return im
         put(im, self.stage[stage], self.w / 2, lay["stage"], ease((t - since) / .25) * alpha)
         put(im, self.title_orig, self.w / 2, lay["title"] + 67,
             ease(t / .4) * (1 - ease((t - (self.t_flip - REST - .1)) / .25)))
@@ -408,26 +445,31 @@ class Breakdown:
             y = y[:len(out) - i]
             out[i:i + len(y)] += y
 
-        windows = self.cfg["original"]["windows"]
-        t, last = LEAD, len(windows) - 1
-        for i, (a, b) in enumerate(windows):
-            add(cut(self.a_orig, a, b, .05 if i else .25, .05 if i < last else .25) * go, t)
-            t += b - a
-        phrase = cut(self.a_voc, *self.iso, .02, .12)
-        add(phrase * gv, self.t_iso)
-        add(pitch(phrase, self.iso_pitch, self.rate) * gv, self.t_pitch)
-        head = int(self.t_flip * SR)
-        out[:head] = soft_limit(out[:head])
+        if not self.short:
+            windows = self.cfg["original"]["windows"]
+            t, last = LEAD, len(windows) - 1
+            for i, (a, b) in enumerate(windows):
+                add(cut(self.a_orig, a, b, .05 if i else .25, .05 if i < last else .25) * go, t)
+                t += b - a
+            phrase = cut(self.a_voc, *self.iso, .02, .12)
+            add(phrase * gv, self.t_iso)
+            add(pitch(phrase, self.iso_pitch, self.rate) * gv, self.t_pitch)
+            head = int(self.t_flip * SR)
+            out[:head] = soft_limit(out[:head])
         t, last, x = self.t_flip, len(self.sections) - 1, .006
         for i, (a, b) in enumerate(self.sections):       # short crossfades where sections join
             pre, post = (x if i else 0), (self.outro_len if i == last else x)
-            add(cut(self.a_song, a - pre, b + post, .012 if i else .0005, 1.3 if i == last else .012), t - pre)
+            add(cut(self.a_song, a - pre, b + post, .012 if i else .0005,
+                    (.5 if self.short else 1.3) if i == last else .012), t - pre)
             t += b - a
         return out
 
     def preview(self, path):
-        times = [LEAD + self.orig.length / 2, self.t_pitch + self.iso_len / self.rate * .6,
-                 self.t_flip + self.flip.length * .6, self.t_title + 1.5]
+        if self.short:
+            times = [0, self.flip.length * .55, self.t_outro + .05, self.t_outro + self.outro_len * .6]
+        else:
+            times = [LEAD + self.orig.length / 2, self.t_pitch + self.iso_len / self.rate * .6,
+                     self.t_flip + self.flip.length * .6, self.t_title + 1.5]
         ims = [cv2.resize(self.frame(t), (self.w // 2, self.h // 2), interpolation=cv2.INTER_AREA) for t in times]
         sheet = np.hstack(ims) if self.h > self.w else np.vstack([np.hstack(ims[:2]), np.hstack(ims[2:])])
         cv2.imwrite(str(path), sheet[..., ::-1])

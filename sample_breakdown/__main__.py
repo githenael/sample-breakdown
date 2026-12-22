@@ -33,6 +33,7 @@ def main():
         q.add_argument("config")
         q.add_argument("--format", choices=["16:9", "9:16"], help="overrides the config (default 16:9)")
         q.add_argument("output")
+        q.add_argument("--short", action="store_true", help="skip the original and open on the flip")
     a = p.parse_args()
 
     if a.cmd == "separate":
@@ -47,7 +48,7 @@ def main():
             Path(a.output).write_text(json.dumps(r, indent=2))
     else:
         from .render import Breakdown
-        b = Breakdown(json.loads(Path(a.config).read_text()), Path(a.config).parent, a.format)
+        b = Breakdown(json.loads(Path(a.config).read_text()), Path(a.config).parent, a.format, a.short)
         (b.preview if a.cmd == "preview" else b.render)(a.output)
 
 
