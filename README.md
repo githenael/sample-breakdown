@@ -98,3 +98,24 @@ You can also run the steps one at a time with `separate` and `analyze`. Add `-h`
 - Font: [Hanken Grotesk](https://github.com/marcologous/hanken-grotesk), under the SIL Open Font License (`sample_breakdown/fonts/OFL.txt`)
 
 This tool doesn't clear samples. You need the rights to any music you publish with it.
+
+## How the chop finder works, and how it was made faster
+
+For every bar of the flip, `analyze.py` compares the bar's pitch features (a constant-Q spectrogram) with every moment of the original, at each pitch shift (−12 to +12 semitones) and playback speed. For one shift, `m[f, t]` is the cosine similarity between bar frame `f` and original frame `t`. A chop that starts at original time `t` scores the weighted sum of `m` along the frames of each hit, offset by how far into the hit each frame is (times the speed). The best `t` across shifts and speeds is the chop.
+
+**Known-answer benchmark** (`bench/known_chops.py`): a synthetic original vocal and a flip built from it with 3 chops at known times, pitched +3/−2/+5 semitones and sped up 1.15×. Because we built the flip, we can score every bar and time the run.
+
+**What profiling showed:** 53% of the time was the matrix product `m = q.T @ z`, and 21% was normalizing the original. Neither depends on the hit pattern or the speed, but both were recomputed for every pattern (9) and every speed in the fine search (13).
+
+**Fix:** normalize the original once per pitch shift for the whole run, and build `m` once per (bar, shift), then score every pattern and speed against it (`bar_scores`). The scoring math is unchanged. `tests/test_analyze.py` checks the new code against the original loop on random inputs.
+
+| 3-minute original, 8 bars | before | after |
+|---|---|---|
+| hit pattern given | 13.5 s | 8.9 s (1.5×) |
+| hit pattern found automatically | 67.9 s | 31.0 s (2.2×) |
+| bars matched correctly | 88% | 88% (same answers) |
+
+```bash
+python -m bench.known_chops --seconds 180 --auto   # accuracy + time
+python -m pytest tests                              # new code == original loop
+```
