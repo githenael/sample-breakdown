@@ -4,6 +4,10 @@ Turn a sample flip into an animated breakdown video. It plays the original, the 
 
 It can also work out the chops for you: which part of the original each bar uses, how far it was pitched and how fast it plays.
 
+![Demo: the original with its chops lit up, pitched up 3 semitones, then each chop lighting up as the flip plays it](docs/demo.gif)
+
+*The demo uses synthetic audio (a generated vocal from `bench/known_chops.py` and a simple drum loop), so no real music is in the repo. It was made with `init` and `render --short` exactly as described below.*
+
 ## Install
 
 You need Python 3.10+ and [ffmpeg](https://ffmpeg.org).
