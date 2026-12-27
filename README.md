@@ -61,15 +61,15 @@ python -m sample_breakdown render projects/my-song/config.json projects/my-song/
 3. Another second of black, then the chops light up through your song.
 4. The song title appears when the chops end and the song carries on by itself.
 
-![Demo: the original with its chops lit up, pitched up 3 semitones, then each chop lighting up as the flip plays it](docs/demo.gif)
-
-*This demo uses synthetic audio (a generated vocal from `bench/known_chops.py` and a simple drum loop), so you can make it yourself. It was made with `init` and `render --short` exactly as described above.*
-
 The close-up, zoom and ending are timed to the breaths in the vocal and the bars of your song.
 
 ```bash
 python -m sample_breakdown render projects/my-song/config.json projects/my-song/breakdown-short.mp4 --format 9:16 --short
 ```
+
+![Demo: the original with its chops lit up, pitched up 3 semitones, then each chop lighting up as the flip plays it](docs/demo.gif)
+
+*This demo uses synthetic audio (a generated vocal from `bench/known_chops.py` and a simple drum loop), so you can make it yourself. It was made with `init` and `render --short` exactly as described above.*
 
 ## Config
 
