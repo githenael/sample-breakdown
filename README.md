@@ -4,9 +4,9 @@ Turn a sample flip into an animated breakdown video. It plays the original, the 
 
 It can also work out the chops for you: which part of the original each bar uses, how far it was pitched and how fast it plays.
 
-![Demo: the original with its chops lit up, pitched up 3 semitones, then each chop lighting up as the flip plays it](docs/demo.gif)
+![The breakdown of jaded: Love Is in the Air by Rose Royce with its chops lit up, pitched up 8 semitones, then each chop lighting up as the flip plays it](docs/jaded.gif)
 
-*The demo uses synthetic audio (a generated vocal from `bench/known_chops.py` and a simple drum loop), so no real music is in the repo. It was made with `init` and `render --short` exactly as described below.*
+*The breakdown of my song "jaded", which samples "Love Is in the Air" by Rose Royce. The GIF is silent; the real video plays the audio along with it.*
 
 ## Install
 
@@ -66,6 +66,10 @@ The close-up, zoom and ending are timed to the breaths in the vocal and the bars
 ```bash
 python -m sample_breakdown render projects/my-song/config.json projects/my-song/breakdown-short.mp4 --format 9:16 --short
 ```
+
+![Demo: the original with its chops lit up, pitched up 3 semitones, then each chop lighting up as the flip plays it](docs/demo.gif)
+
+*This demo uses synthetic audio (a generated vocal from `bench/known_chops.py` and a simple drum loop), so you can make it yourself. It was made with `init` and `render --short` exactly as described above.*
 
 ## Config
 
